@@ -194,24 +194,102 @@ When `ignoreCertValidation=true`:
 
 ---
 
+## Claude Code Skills
+
+This repo ships two Claude Code skills in the `claudeCommands/` directory. They must be installed into your user-scoped Claude Code commands folder before they can be invoked as slash commands.
+
+### Installing the Skills
+
+```zsh
+cp claudeCommands/meetingPrepNextDay.md ~/.claude/commands/meetingPrepNextDay.md
+cp claudeCommands/meetingPrep.md        ~/.claude/commands/meetingPrep.md
+```
+
+Verify they are loaded:
+
+```zsh
+ls ~/.claude/commands/
+```
+
+Both files should appear. Claude Code picks them up automatically — no restart required.
+
+### Required: Claude Code Permissions (`~/.claude/settings.json`)
+
+Both skills run in Claude Code sessions whose default permission mode is `plan`, meaning every file write, edit, and shell command requires interactive approval unless explicitly pre-allowed. This breaks headless/cron runs entirely, and makes interactive runs tedious.
+
+Add these entries to the `permissions.allow` array in `~/.claude/settings.json`:
+
+```json
+{
+  "permissions": {
+    "defaultMode": "plan",
+    "allow": [
+      "mcp__outlook-calendar__get_config",
+      "mcp__outlook-calendar__get_next_workday_meetings",
+      "mcp__outlook-calendar__get_upcoming_events",
+      "mcp__outlook-calendar__get_calendar_events",
+      "mcp__claude_ai_Slack__slack_search_public_and_private",
+      "mcp__claude_ai_Slack__slack_read_thread",
+      "mcp__claude_ai_Slack__slack_read_channel",
+      "mcp__claude_ai_Glean__search",
+      "mcp__claude_ai_Glean__read_document",
+      "mcp__claude_ai_Glean__employee_search",
+      "Write",
+      "Edit",
+      "Bash"
+    ]
+  }
+}
+```
+
+**What each entry allows (without prompting):**
+
+| Entry | Purpose |
+|-------|---------|
+| `mcp__outlook-calendar__*` | Read calendar and config from OutlookMCP |
+| `mcp__claude_ai_Slack__*` | Search Slack for recent activity on meeting topics |
+| `mcp__claude_ai_Glean__*` | Search Glean for recent docs, tickets, and emails |
+| `Write` | Create new prep note files in the vault |
+| `Edit` | Update existing vault files |
+| `Bash` | Create output directory (`mkdir`) and delete completed prep notes (`rm`) |
+
+> **Note:** MCP tool names support path/argument patterns (e.g. `mcp__server__tool`), but built-in tool names (`Write`, `Edit`, `Bash`) must be listed as bare names — path-scoped patterns like `Write(/path/**)` are silently ignored by Claude Code and the tool will still prompt.
+
+Without these entries, the skills pause mid-run waiting for approval — in a cron run, nobody approves it and the note is never written.
+
+### Required: Additional MCP Servers (Slack and Glean)
+
+The skills search Slack and Glean for recent activity during research. These are separate MCP servers that must be connected to your Claude Code session.
+
+- **Slack** — the `mcp__claude_ai_Slack__*` tools come from the `claude.ai Slack` MCP integration. Enable it in Claude Code settings or your MCP config.
+- **Glean** — the `mcp__claude_ai_Glean__*` tools come from the `claude.ai Glean` MCP integration. Enable it similarly.
+
+If either is unavailable, the skill logs "No relevant activity found" for that source and continues — it does not fail.
+
+---
+
 ## The `/meetingPrepNextDay` Skill
 
-A Claude Code skill at `~/.claude/commands/meetingPrepNextDay.md`.
+Fetches next-workday meetings from Outlook and writes a research-backed prep note for each one. Designed to run both interactively and fully headlessly via cron.
 
 **What it does:**
-1. Reads `obsidianVaultPath` and `meetingPrepFolder` from config
-2. Calls `get_next_workday_meetings` to get filtered meetings
-3. For each meeting: researches the person or topic in the Obsidian vault, Slack, and Glean
-4. Saves a structured prep note to `{obsidianVaultPath}/{meetingPrepFolder}/`
-5. Skips meetings that already have a prep note for that date
+1. Reads `obsidianVaultPath`, `meetingPrepFolder`, and `preferredTimezone` from config
+2. Calls `get_next_workday_meetings` to get filtered meetings (already excludes all-day events, declined meetings, solo holds, and keyword-matched subjects)
+3. Deletes prep notes for any meetings that have already ended (uses actual end time or start + 1 hour)
+4. For each remaining meeting: searches the Obsidian vault (past 60 days), Slack (past 7 days), and Glean (past 7 days) for relevant context
+5. Writes a structured prep note and skips any meeting that already has one
 
 **Meeting topic logic:**
 - 2 attendees (you + one other) → 1:1 prep, named after the other person
 - 3+ attendees → topic prep, named after the meeting subject
 
-**Output format:** Markdown with YAML frontmatter, saved as `YYYY-MM-DD {topic} Prep.md`
+**Output filename format:**
+```
+{YYYYMMDD} {H:MMa/p} {topic} Prep.md
+```
+Examples: `20260414 8:00a Manu Mittal Prep.md`, `20260414 1:30p Gaetan Savoie Prep.md`, `20260414 12:00p SRED credits 2025-2030 Prep.md`
 
-**Invoke:**
+**Invoke interactively:**
 ```
 /meetingPrepNextDay
 ```
@@ -224,15 +302,42 @@ Once you have verified the skill works interactively, automate it with cron:
 crontab -e
 ```
 
-Add (runs weekdays at 1pm):
+Add (runs weekdays at 1 PM):
 ```
 0 13 * * 1-5 /Users/HUman/github.git/unhuman/OutlookMCP/scripts/meetingPrepNextDay.sh
 ```
 
-The script:
-- Auth failures produce a clear logged error rather than hanging (the server never attempts interactive Device Code Flow unless run via `npm run auth`)
-- Logs output to `~/.outlookMCP/logs/meetingPrepNextDay-YYYY-MM-DD.log`
-- Fails clearly if the token cache is expired (re-authenticate interactively to fix)
+The wrapper script (`scripts/meetingPrepNextDay.sh`):
+- Passes `--permission-mode bypassPermissions` so no approval prompts appear
+- Uses `env -u` to strip `CLAUDECODE`, `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB`, and `CLAUDE_CODE_ENTRYPOINT` at the process-spawn boundary — shell `unset` and setting the vars to `0` both leave them present in the environment, which is enough to trigger Claude Code's subprocess hardening and override `bypassPermissions`. `env -u` removes them from the child process entirely so claude cannot see them
+- Passes `--add-dir` so Claude Code can access the vault
+- Injects the OutlookMCP server via `--mcp-config` so no persistent registration is needed for cron
+- Logs everything to `~/.outlookMCP/logs/meetingPrepNextDay-YYYY-MM-DD.log`
+- Auth failures produce a clear logged error rather than hanging; re-authenticate with `npm run auth`
+
+**View cron logs:**
+```zsh
+tail -f ~/.outlookMCP/logs/meetingPrepNextDay-$(date +%Y-%m-%d).log
+```
+
+---
+
+## The `/meetingPrep` Skill
+
+Deep-researches a single person or topic for an upcoming meeting. Use this for one-off research outside the automated daily prep.
+
+**What it does:**
+1. Determines whether the input is a person (1:1 prep) or a topic (general research)
+2. Searches the Obsidian vault (past 60 days), Slack (past 7 days), and Glean (past 7 days)
+3. Synthesizes findings into a concise prep note with talking points and open items
+4. Saves the note into the vault
+
+**Invoke:**
+```
+/meetingPrep Vishal Gera
+/meetingPrep quarterly planning discussion
+/meetingPrep DotNET platform review
+```
 
 ---
 

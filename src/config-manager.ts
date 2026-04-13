@@ -20,6 +20,7 @@ const DEFAULTS: Record<string, string> = {
   obsidianVaultPath: '',
   preferredTimezone: '',
   redirectUri: 'http://localhost:8888',
+  serverPath: '',
   tenantId: 'common',
   tokenEndpoint: '',
   userEmail: '',
@@ -56,6 +57,10 @@ const DEFAULT_CONFIG_COMMENT = `# OutlookMCP Configuration (keys in alphabetical
 #   Example: America/New_York
 #
 # redirectUri: OAuth redirect URI. Default works for Device Code Flow.
+#
+# serverPath: Absolute path to the OutlookMCP repository root.
+#   Used by skills to start and stop the MCP server process on demand.
+#   Example: /Users/YourName/github.git/unhuman/OutlookMCP
 #
 # tenantId: Your Azure AD tenant ID, or "common" for multi-tenant / personal accounts.
 #
@@ -149,6 +154,9 @@ export class ConfigManager {
   get meetingPrepPath(): string {
     return path.join(this.obsidianVaultPath, this.meetingPrepFolder);
   }
+
+  // --- Server lifecycle ---
+  get serverPath(): string { return this.props['serverPath'] ?? ''; }
 
   // --- Config management ---
   get configDir(): string { return CONFIG_DIR; }
