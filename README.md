@@ -19,13 +19,30 @@ A TypeScript MCP (Model Context Protocol) server that exposes Microsoft Outlook 
 - Node.js 18 or later
 - npm 9 or later
 - A Microsoft 365 work or school account
+- [Claude Code](https://claude.ai/code) installed and authenticated
+
+---
+
+## Quick Start
+
+Complete these steps in order:
+
+1. [Install and build](#installation)
+2. [Authenticate with Microsoft](#first-time-authentication)
+3. [Set required config values](#minimum-required-configuration) (`userEmail`, `obsidianVaultPath`, `serverPath`, `preferredTimezone`)
+4. [Register the MCP server with Claude Code](#register-with-claude-code)
+5. [Install the Claude Code skills](#installing-the-skills)
+6. [Add permissions to `~/.claude/settings.json`](#required-claude-code-permissions-claudesettingsjson)
+7. [Verify interactively](#the-meetingprepnextday-skill): run `/meetingPrepNextDay` in a Claude Code session
+8. [Set up cron](#automated-cron-setup) for daily automation
 
 ---
 
 ## Installation
 
 ```zsh
-cd /Users/HUman/github.git/unhuman/OutlookMCP
+git clone https://github.com/unhuman/OutlookMCP.git
+cd OutlookMCP
 npm install
 npm run build
 ```
@@ -33,10 +50,10 @@ npm run build
 ### Register with Claude Code
 
 ```zsh
-claude mcp add --scope user outlook-calendar node /Users/HUman/github.git/unhuman/OutlookMCP/build/index.js
+claude mcp add --scope user outlook-calendar node /path/to/OutlookMCP/build/index.js
 ```
 
-This adds the server to `~/.claude.json` so it is available in all Claude Code sessions.
+Replace `/path/to/OutlookMCP` with the actual path where you cloned the repo. This adds the server to `~/.claude.json` so it is available in all Claude Code sessions.
 
 ---
 
@@ -98,6 +115,7 @@ meetingPrepFolder=! Meeting Preparations
 obsidianVaultPath=
 preferredTimezone=
 redirectUri=http://localhost:8888
+serverPath=
 tenantId=common
 tokenEndpoint=
 userEmail=
@@ -112,19 +130,22 @@ userEmail=
 | `excludeMeetingKeywords` | see above | Comma-separated, case-insensitive keywords. Meetings whose subject contains any of these are excluded from `get_next_workday_meetings`. |
 | `ignoreAllDayEvents` | `true` | Exclude all-day events (holidays, OOO markers) from next-workday filtering. |
 | `loginHint` | *(blank)* | Your work email. Speeds up Device Code authentication by pre-filling the sign-in form. |
-| `meetingPrepFolder` | `! One on Ones (Other)` | Vault subfolder where `/meetingPrepNextDay` saves prep notes. Created automatically if missing. |
-| `obsidianVaultPath` | *(blank)* | **Required for `/meetingPrepNextDay`.** Absolute path to your Obsidian vault root. |
-| `preferredTimezone` | *(blank)* | IANA timezone for displaying event times (e.g. `America/New_York`). Blank uses each event's own timezone from Graph API. |
+| `meetingPrepFolder` | `! Meeting Preparations` | Vault subfolder where `/meetingPrepNextDay` saves prep notes. Created automatically if missing. |
+| `obsidianVaultPath` | *(blank)* | **Required.** Absolute path to your Obsidian vault root (e.g. `/Users/you/Documents/MyVault`). |
+| `preferredTimezone` | *(blank)* | **Required for correct filenames.** IANA timezone string (e.g. `America/New_York`). Used to convert UTC event times to local time when naming prep note files. |
+| `serverPath` | *(blank)* | **Required for cron.** Absolute path to the OutlookMCP repo root (e.g. `/Users/you/OutlookMCP`). Used by the cron wrapper script and displayed in auth error messages. |
 | `tenantId` | `common` | Your Azure AD tenant ID, or `common` for multi-tenant / personal accounts. |
 | `userEmail` | *(blank)* | **Required for solo-meeting detection.** Your full work email. Meetings where you are the only attendee are excluded from next-workday results. |
 
 ### Minimum Required Configuration
 
-Before using `get_next_workday_meetings` or `/meetingPrepNextDay`, set these two values:
+Before using `get_next_workday_meetings` or `/meetingPrepNextDay`, set these values in `~/.outlookMCP/config.properties`:
 
 ```properties
 userEmail=your.name@company.com
-obsidianVaultPath=/path/to/your/obsidian/vault
+obsidianVaultPath=/Users/you/Documents/MyVault
+preferredTimezone=America/New_York
+serverPath=/Users/you/OutlookMCP
 ```
 
 ---
@@ -217,6 +238,8 @@ Both files should appear. Claude Code picks them up automatically — no restart
 
 Both skills run in Claude Code sessions whose default permission mode is `plan`, meaning every file write, edit, and shell command requires interactive approval unless explicitly pre-allowed. This breaks headless/cron runs entirely, and makes interactive runs tedious.
 
+If `~/.claude/settings.json` does not exist, create it from scratch. If it already exists, merge the `permissions` block into the existing JSON (keep any other keys you already have, such as `env`).
+
 Add these entries to the `permissions.allow` array in `~/.claude/settings.json`:
 
 ```json
@@ -266,6 +289,23 @@ The skills search Slack and Glean for recent activity during research. These are
 
 If either is unavailable, the skill logs "No relevant activity found" for that source and continues — it does not fail.
 
+### Expected Obsidian Vault Structure
+
+The skills search for meeting notes in specific subfolders of your vault. The folder names below are the defaults the skills look in — if your vault uses different names, update the skill files after installing them.
+
+| Folder | What the skill looks for |
+|--------|--------------------------|
+| `! One on Ones/` | Recurring 1:1 notes (direct reports, regular peers) |
+| `! One on Ones (Other)/` | Intermittent or one-off 1:1 notes |
+| `! Shared Services/` | Cross-cutting team topics |
+| `! Zoom Shared Meetings/` | Zoom-captured meeting notes and transcripts |
+| `! Meeting Preparations/` | **Output folder** — where prep notes are saved (controlled by `meetingPrepFolder` config key) |
+| `DotNET/` | .NET platform and engineering topics |
+| `Ecommerce/` | Ecommerce domain concerns |
+| `Retrospectives/` | Team retrospective notes |
+
+The output folder (`! Meeting Preparations/` by default) is created automatically if it does not exist. The other folders are only searched — they are never created. If a folder does not exist in your vault, the skill simply finds no results from it and continues.
+
 ---
 
 ## The `/meetingPrepNextDay` Skill
@@ -296,7 +336,36 @@ Examples: `20260414 8:00a Manu Mittal Prep.md`, `20260414 1:30p Gaetan Savoie Pr
 
 ### Automated Cron Setup
 
-Once you have verified the skill works interactively, automate it with cron:
+Once you have verified the skill works interactively, automate it with cron.
+
+#### 1. Customize the wrapper script
+
+Before setting up cron, edit two values in `scripts/meetingPrepNextDay.sh` to match your system:
+
+**Find your `claude` binary path:**
+```zsh
+which claude
+```
+
+**Find your Node.js binary path** (needed because cron runs with a stripped PATH):
+```zsh
+which node | xargs dirname   # e.g. /Users/you/.local/share/mise/installs/node/20.12.2/bin
+```
+
+**Edit `scripts/meetingPrepNextDay.sh`:**
+```bash
+# Update these two lines near the top of the script:
+export PATH="/your/claude/dir:/your/node/dir:/usr/local/bin:/usr/bin:/bin"
+CLAUDE_BIN="/path/to/claude"   # e.g. /Users/you/.local/bin/claude
+```
+
+Example for a mise-managed Node.js installation:
+```bash
+export PATH="/Users/you/.local/bin:/Users/you/.local/share/mise/installs/node/20.12.2/bin:/usr/local/bin:/usr/bin:/bin"
+CLAUDE_BIN="/Users/you/.local/bin/claude"
+```
+
+#### 2. Add the cron entry
 
 ```zsh
 crontab -e
@@ -304,8 +373,10 @@ crontab -e
 
 Add (runs weekdays at 1 PM):
 ```
-0 13 * * 1-5 /Users/HUman/github.git/unhuman/OutlookMCP/scripts/meetingPrepNextDay.sh
+0 13 * * 1-5 /path/to/OutlookMCP/scripts/meetingPrepNextDay.sh
 ```
+
+Replace `/path/to/OutlookMCP` with the actual path where you cloned the repo.
 
 The wrapper script (`scripts/meetingPrepNextDay.sh`):
 - Passes `--permission-mode bypassPermissions` so no approval prompts appear
@@ -361,7 +432,7 @@ npm start        # run compiled server directly
 ### Token Expired / Re-authenticate
 
 ```zsh
-cd /Users/HUman/github.git/unhuman/OutlookMCP
+cd /path/to/OutlookMCP
 npm run auth
 ```
 

@@ -5,6 +5,14 @@ model: claude-sonnet-4-6
 
 You are helping the user prepare for a meeting by researching a person or topic using their Obsidian vault and the web.
 
+## Step 0: Read Configuration
+
+Before doing anything else, use the `get_config` tool from the **outlook-calendar** MCP server to read:
+- `obsidianVaultPath` — absolute path to the Obsidian vault root
+
+Use `{obsidianVaultPath}` everywhere below in place of the vault root path. If `obsidianVaultPath` is empty or not set, stop and tell the user:
+> obsidianVaultPath is not configured. Run: set_config obsidianVaultPath /path/to/your/vault
+
 ## Your Task
 
 Conduct focused research by combining:
@@ -14,7 +22,7 @@ Conduct focused research by combining:
 
 ## Vault Location
 
-All vault content is at `/Users/HUman/Documents/obsidianVault/Cvent`. Only read `.md` files within this path.
+All vault content is at `{obsidianVaultPath}`. Only read `.md` files within this path.
 
 ### Folder Guide
 
@@ -143,10 +151,10 @@ Produce a concise meeting prep brief:
 ### 5. Save the Note
 
 Save the prep note to:
-`/Users/HUman/Documents/obsidianVault/Cvent/! One on Ones (Other)/YYYY-MM-DD [Person or Topic] Prep.md`
+`{obsidianVaultPath}/! One on Ones (Other)/YYYY-MM-DD [Person or Topic] Prep.md`
 
 Use today's date. If this is a recurring 1:1, save to:
-`/Users/HUman/Documents/obsidianVault/Cvent/! One on Ones/YYYY-MM-DD [Person] Prep.md`
+`{obsidianVaultPath}/! One on Ones/YYYY-MM-DD [Person] Prep.md`
 
 **Frontmatter:**
 ```yaml

@@ -135,7 +135,7 @@ If it exists: **stop processing this meeting entirely** — do NOT perform any v
 
 ### 4c. Research (follow meetingPrep patterns)
 
-**Vault search** — search `/Users/HUman/Documents/obsidianVault/Cvent` for relevant `.md` files:
+**Vault search** — search `{obsidianVaultPath}` (the value you read from config in Step 1) for relevant `.md` files:
 - For a person: glob `! One on Ones/` and `! One on Ones (Other)/` for their name; grep other folders for mentions
 - For a topic: grep `! Shared Services/`, `! Zoom Shared Meetings/`, `DotNET/`, `Ecommerce/`, `Retrospectives/`
 - Time window: past 60 days only; weight the 2–4 most recent files heavily
