@@ -1,0 +1,17 @@
+# Compiled output
+build/
+
+# Dependencies
+node_modules/
+
+# Environment / secrets
+.env
+
+# Claude Code local state
+.claude/
+
+# macOS
+.DS_Store
+
+# Logs
+*.log

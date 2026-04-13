@@ -1,0 +1,26 @@
+{
+  "name": "outlook-mcp",
+  "version": "1.0.0",
+  "description": "MCP server for Microsoft Outlook Calendar",
+  "type": "module",
+  "main": "build/index.js",
+  "bin": {
+    "outlook-mcp": "build/index.js"
+  },
+  "scripts": {
+    "auth": "node build/authenticate.js",
+    "build": "tsc",
+    "dev": "tsc --watch",
+    "start": "node build/index.js"
+  },
+  "dependencies": {
+    "@azure/msal-node": "^2.16.2",
+    "@modelcontextprotocol/sdk": "^1.12.0",
+    "node-fetch": "^3.3.2",
+    "zod": "^3.23.8"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "^5.5.0"
+  }
+}
